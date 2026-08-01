@@ -29,7 +29,7 @@ export default function Titlebar() {
       <div className="flex items-center gap-2">
         <div className="w-2 h-2 rounded-full bg-[#6ee7b7]" />
         <span className="font-mono font-bold tracking-wider text-[#6ee7b7] text-xs">
-          WorkLogger
+          WorkLogger AI
         </span>
         <span className="text-[#64748b] text-[10px] uppercase tracking-widest ml-1 hidden sm:inline">
           v1.0.0
@@ -43,6 +43,7 @@ export default function Titlebar() {
           onClick={handleMinimize}
           className="w-7 h-7 flex items-center justify-center text-[#94a3b8] hover:text-[#f8fafc] hover:bg-[#242424] rounded transition-colors"
           title="Minimize"
+          aria-label="Minimize Window"
         >
           <MinimizeIcon size={14} />
         </button>
@@ -51,6 +52,7 @@ export default function Titlebar() {
           onClick={handleMaximize}
           className="w-7 h-7 flex items-center justify-center text-[#94a3b8] hover:text-[#f8fafc] hover:bg-[#242424] rounded transition-colors"
           title="Maximize"
+          aria-label="Maximize Window"
         >
           <MaximizeIcon size={13} />
         </button>
@@ -59,6 +61,7 @@ export default function Titlebar() {
           onClick={handleClose}
           className="w-7 h-7 flex items-center justify-center text-[#94a3b8] hover:text-white hover:bg-[#ef4444] rounded transition-colors ml-1"
           title="Close"
+          aria-label="Close Window"
         >
           <CloseIcon size={14} />
         </button>

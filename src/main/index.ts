@@ -24,13 +24,21 @@ function getIconPath(): string {
   return candidates.find((p) => fs.existsSync(p)) || candidates[0];
 }
 
+process.on('uncaughtException', (error) => {
+  console.error('[Main] Uncaught Exception:', error);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Main] Unhandled Rejection:', reason);
+});
+
 function createMainWindow(): BrowserWindow {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    title: 'WorkLogger',
+    title: 'WorkLogger AI',
     frame: false, // Frameless for custom titlebar
     autoHideMenuBar: true,
     show: false, // Don't show on creation — tray controls visibility
@@ -39,7 +47,20 @@ function createMainWindow(): BrowserWindow {
       preload: path.join(__dirname, '../preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
+    }
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://') || url.startsWith('http://')) {
+      require('electron').shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (mainWindow && url !== mainWindow.webContents.getURL()) {
+      event.preventDefault();
     }
   });
 
@@ -115,7 +136,7 @@ function createTray(): void {
   }
 
   tray = new Tray(trayIcon);
-  tray.setToolTip(`WorkLogger — ${SHORTCUT_LABEL} to capture`);
+  tray.setToolTip(`WorkLogger AI — ${SHORTCUT_LABEL} to capture`);
 
   const contextMenu = Menu.buildFromTemplate([
     {
@@ -125,7 +146,7 @@ function createTray(): void {
     },
     { type: 'separator' },
     {
-      label: '🖥️  Open WorkLogger',
+      label: '🖥️  Open WorkLogger AI',
       click: () => showMainWindow()
     },
     {
@@ -160,7 +181,7 @@ function createTray(): void {
     },
     { type: 'separator' },
     {
-      label: '❌  Quit WorkLogger',
+      label: '❌  Quit WorkLogger AI',
       click: () => {
         isQuitting = true;
         app.quit();

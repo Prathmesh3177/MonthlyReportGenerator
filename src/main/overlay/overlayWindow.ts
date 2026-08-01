@@ -47,7 +47,7 @@ export function createOverlayWindow(isDev: boolean, devServerUrl?: string): Brow
       preload: getPreloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 

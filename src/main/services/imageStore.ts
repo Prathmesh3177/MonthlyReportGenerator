@@ -4,10 +4,13 @@ import { app } from 'electron';
 import crypto from 'crypto';
 
 export function getImagesDir(): string {
-  const userData = app ? app.getPath('userData') : process.cwd();
+  if (!app || typeof app.getPath !== 'function') {
+    throw new Error('Electron app.getPath("userData") is unavailable.');
+  }
+  const userData = app.getPath('userData');
   const now = new Date();
   const yearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const targetDir = path.join(userData, 'WorkLogger', 'images', yearMonth);
+  const targetDir = path.join(userData, 'WorkLoggerAI', 'images', yearMonth);
 
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true });

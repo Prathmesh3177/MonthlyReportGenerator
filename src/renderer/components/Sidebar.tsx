@@ -37,11 +37,11 @@ export default function Sidebar({ onOpenShortcuts }: Props) {
         {/* Top Logo & App Header */}
         <div className="h-14 flex items-center gap-2.5 px-5 border-b border-[#262626]/60">
           <div className="w-7 h-7 rounded-lg bg-[#6ee7b7]/15 border border-[#6ee7b7]/30 flex items-center justify-center text-[#6ee7b7] font-mono font-bold text-xs">
-            WL
+            WLAI
           </div>
           <div className="flex flex-col">
             <span className="font-mono font-extrabold text-sm tracking-wide text-[#f8fafc]">
-              WorkLogger
+              WorkLogger AI
             </span>
             <span className="text-[10px] text-[#6ee7b7] font-mono font-semibold tracking-wider">
               PRO EDITION

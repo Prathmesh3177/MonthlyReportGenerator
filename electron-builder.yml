@@ -1,6 +1,6 @@
-appId: com.worklogger.app
-productName: WorkLogger
-copyright: Copyright © 2026 WorkLogger
+appId: com.worklogger.ai
+productName: WorkLogger AI
+copyright: Copyright © 2026 WorkLogger AI
 
 directories:
   output: release
@@ -19,20 +19,22 @@ asarUnpack:
 
 win:
   target:
+    - target: appx
+      arch:
+        - x64
+        - arm64
     - target: nsis
       arch:
         - x64
   icon: resources/icon.ico
 
-nsis:
-  oneClick: false
-  perMachine: false
-  allowDowngrade: false
-  allowToChangeInstallationDirectory: true
-  createDesktopShortcut: always
-  deleteAppDataOnUninstall: false
-  installerIcon: resources/icon.ico
-  uninstallerIcon: resources/icon.ico
+appx:
+  identityName: PrathmeshBondar.WorkLoggerAI
+  publisher: CN=ADD08F09-1233-4B53-A7CD-D6360531AF9D
+  publisherDisplayName: Prathmesh Bondar
+  applicationId: WorkLoggerAI
+  languages:
+    - en-US
 
 mac:
   target:
@@ -63,3 +65,4 @@ linux:
 publish:
   provider: generic
   url: ""
+

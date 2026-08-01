@@ -1,0 +1,38 @@
+name: Build WorkLogger AI Store Package
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-msix:
+    name: Build Windows Store MSIX Package
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js Environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "npm"
+
+      - name: Install Project Dependencies
+        run: npm ci
+
+      - name: Build Renderer & Main TypeScript
+        run: npm run build
+
+      - name: Package Windows Store MSIX Bundle
+        run: npm run package:win:msix
+
+      - name: Upload Store Package Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorkLoggerAI-Store-Package
+          path: release/*

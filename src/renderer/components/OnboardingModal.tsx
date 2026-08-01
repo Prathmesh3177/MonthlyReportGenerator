@@ -48,15 +48,15 @@ export default function OnboardingModal() {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
+    <div role="dialog" aria-modal="true" aria-label="WorkLogger AI Onboarding Setup" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
       <div className="bg-[#242424] border border-[#333333] rounded-3xl p-7 max-w-lg w-full space-y-6 shadow-2xl relative">
         {/* Step Indicator Badges */}
         <div className="flex items-center justify-between border-b border-[#333333] pb-4">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-[#6ee7b7]/15 text-[#6ee7b7] flex items-center justify-center font-bold font-mono text-sm">
-              WL
+            <div className="w-8 h-8 rounded-xl bg-[#6ee7b7]/15 text-[#6ee7b7] flex items-center justify-center font-bold font-mono text-xs">
+              WLAI
             </div>
-            <span className="font-bold text-sm text-[#f8fafc]">WorkLogger Setup</span>
+            <span className="font-bold text-sm text-[#f8fafc]">WorkLogger AI Setup</span>
           </div>
 
           <div className="flex items-center gap-1.5 text-xs font-mono">

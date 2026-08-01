@@ -1,5 +1,6 @@
 import { ipcMain, dialog, BrowserWindow, shell, app } from 'electron';
 import path from 'path';
+import fs from 'fs';
 import * as db from '../database/db';
 import * as aiService from '../ai/aiService';
 import { exportToDocx } from '../report/docxExporter';
@@ -127,7 +128,7 @@ export function registerIpcHandlers(options?: {
 
   ipcMain.handle('template:importFile', async (event) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showOpenDialog(window || undefined, {
+    const options: Electron.OpenDialogOptions = {
       title: 'Import Report Template',
       properties: ['openFile'],
       filters: [
@@ -135,7 +136,10 @@ export function registerIpcHandlers(options?: {
         { name: 'PDF', extensions: ['pdf'] },
         { name: 'Word Document', extensions: ['docx'] }
       ]
-    });
+    };
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options);
 
     if (result.canceled || result.filePaths.length === 0) {
       return null;
@@ -168,11 +172,14 @@ export function registerIpcHandlers(options?: {
   // --- Exporters IPC Handlers ---
   ipcMain.handle('export:docx', async (event, reportTitle: string, sections: any[], imagePaths?: string[], metadata?: any) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showSaveDialog(window || undefined, {
+    const options: Electron.SaveDialogOptions = {
       title: 'Export Report as DOCX',
       defaultPath: `${reportTitle.replace(/\s+/g, '_')}.docx`,
       filters: [{ name: 'Word Document', extensions: ['docx'] }]
-    });
+    };
+    const result = window
+      ? await dialog.showSaveDialog(window, options)
+      : await dialog.showSaveDialog(options);
 
     if (result.canceled || !result.filePath) {
       return { success: false, filePath: '' };
@@ -184,11 +191,14 @@ export function registerIpcHandlers(options?: {
 
   ipcMain.handle('export:pdf', async (event, reportTitle: string, sections: any[], metadata?: any) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showSaveDialog(window || undefined, {
+    const options: Electron.SaveDialogOptions = {
       title: 'Export Report as PDF',
       defaultPath: `${reportTitle.replace(/\s+/g, '_')}.pdf`,
       filters: [{ name: 'PDF Document', extensions: ['pdf'] }]
-    });
+    };
+    const result = window
+      ? await dialog.showSaveDialog(window, options)
+      : await dialog.showSaveDialog(options);
 
     if (result.canceled || !result.filePath) {
       return { success: false, filePath: '' };
@@ -239,11 +249,14 @@ export function registerIpcHandlers(options?: {
 
   ipcMain.handle('data:backup', async (event) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showSaveDialog(window || undefined, {
-      title: 'Backup WorkLogger Data Archive',
-      defaultPath: `WorkLogger_Backup_${new Date().toISOString().split('T')[0]}.json`,
+    const options: Electron.SaveDialogOptions = {
+      title: 'Backup WorkLogger AI Data Archive',
+      defaultPath: `WorkLogger_AI_Backup_${new Date().toISOString().split('T')[0]}.json`,
       filters: [{ name: 'JSON Backup', extensions: ['json'] }]
-    });
+    };
+    const result = window
+      ? await dialog.showSaveDialog(window, options)
+      : await dialog.showSaveDialog(options);
 
     if (result.canceled || !result.filePath) {
       return false;
@@ -254,11 +267,14 @@ export function registerIpcHandlers(options?: {
 
   ipcMain.handle('data:restore', async (event) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showOpenDialog(window || undefined, {
-      title: 'Restore WorkLogger Data Archive',
+    const options: Electron.OpenDialogOptions = {
+      title: 'Restore WorkLogger AI Data Archive',
       properties: ['openFile'],
       filters: [{ name: 'JSON Backup', extensions: ['json'] }]
-    });
+    };
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options);
 
     if (result.canceled || result.filePaths.length === 0) {
       return false;
@@ -268,7 +284,8 @@ export function registerIpcHandlers(options?: {
   });
 
   ipcMain.handle('shell:openDataFolder', async () => {
-    const userDataPath = app ? app.getPath('userData') : process.cwd();
+    if (!app || typeof app.getPath !== 'function') return '';
+    const userDataPath = app.getPath('userData');
     return shell.openPath(userDataPath);
   });
 
@@ -309,20 +326,25 @@ export function registerIpcHandlers(options?: {
   });
 
   ipcMain.handle('open-path', async (_event, filePath: string) => {
-    if (filePath) {
-      return shell.openPath(filePath);
+    if (!filePath || typeof filePath !== 'string') return '';
+    const resolvedPath = path.resolve(filePath);
+    if (fs.existsSync(resolvedPath)) {
+      return shell.openPath(resolvedPath);
     }
-    return '';
+    return 'Path does not exist';
   });
 
   ipcMain.handle('select-files', async (event, filters?: Electron.FileFilter[]) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showOpenDialog(window || undefined, {
+    const dialogOptions: Electron.OpenDialogOptions = {
       properties: ['openFile', 'multiSelections'],
       filters: filters || [
         { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }
       ]
-    });
+    };
+    const result = window
+      ? await dialog.showOpenDialog(window, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions);
     if (result.canceled) {
       return [];
     }
@@ -331,10 +353,13 @@ export function registerIpcHandlers(options?: {
 
   ipcMain.handle('select-directory', async (event) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showOpenDialog(window || undefined, {
+    const dialogOptions: Electron.OpenDialogOptions = {
       properties: ['openDirectory'],
       title: 'Select Git Repository Folder'
-    });
+    };
+    const result = window
+      ? await dialog.showOpenDialog(window, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions);
     if (result.canceled || result.filePaths.length === 0) {
       return '';
     }

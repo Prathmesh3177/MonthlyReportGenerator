@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
-import { app } from 'electron';
+import { app, safeStorage } from 'electron';
 import * as aiService from '../ai/aiService';
 
 export interface Project {
@@ -83,18 +83,29 @@ let dbInstance: Database.Database | null = null;
 export function getDb(): Database.Database {
   if (!dbInstance) {
     let dbPath: string;
-    try {
-      if (app && app.getPath) {
-        dbPath = path.join(app.getPath('userData'), 'worklogger.db');
-      } else {
-        dbPath = path.join(process.cwd(), 'worklogger.db');
+    if (app && typeof app.getPath === 'function') {
+      const userData = app.getPath('userData');
+      if (!fs.existsSync(userData)) {
+        fs.mkdirSync(userData, { recursive: true });
       }
-    } catch {
-      dbPath = path.join(process.cwd(), 'worklogger.db');
+      dbPath = path.join(userData, 'worklogger-ai.db');
+    } else {
+      throw new Error('Electron app.getPath("userData") is unavailable.');
     }
 
     dbInstance = new Database(dbPath);
     dbInstance.pragma('journal_mode = WAL');
+    dbInstance.pragma('synchronous = NORMAL');
+
+    try {
+      const check = dbInstance.pragma('integrity_check') as any[];
+      if (check && check[0] && check[0].integrity_check !== 'ok') {
+        console.error('[DB] Integrity check failed:', check);
+      }
+    } catch (err) {
+      console.warn('[DB] Integrity check warning:', err);
+    }
+
     initTables(dbInstance);
   }
   return dbInstance;
@@ -1054,6 +1065,8 @@ export function exportAllData() {
 
 export function backupData(targetZipOrJsonPath: string): boolean {
   try {
+    const db = getDb();
+    db.pragma('wal_checkpoint(FULL)');
     const fullBackup = exportAllData();
     fs.writeFileSync(targetZipOrJsonPath, JSON.stringify(fullBackup, null, 2));
     return true;
@@ -1159,19 +1172,45 @@ export function restoreData(sourceJsonPath: string): boolean {
   }
 }
 
-// Settings
+// Settings with encryption support for sensitive keys
+const SENSITIVE_KEYS = new Set(['openai_api_key', 'redmine_api_key']);
+
 export function getSetting(key: string): string | null {
   const db = getDb();
   const stmt = db.prepare('SELECT value FROM settings WHERE key = ?');
   const row = stmt.get(key) as { value: string } | undefined;
-  return row ? row.value : null;
+  if (!row) return null;
+  const raw = row.value;
+
+  if (SENSITIVE_KEYS.has(key) && raw && raw.startsWith('enc:') && safeStorage && safeStorage.isEncryptionAvailable()) {
+    try {
+      const encryptedBuf = Buffer.from(raw.slice(4), 'base64');
+      return safeStorage.decryptString(encryptedBuf);
+    } catch (err) {
+      console.error(`Failed to decrypt setting for key "${key}":`, err);
+      return null;
+    }
+  }
+
+  return raw;
 }
 
 export function setSetting(key: string, value: string): void {
   const db = getDb();
+  let finalValue = value;
+
+  if (SENSITIVE_KEYS.has(key) && value && safeStorage && safeStorage.isEncryptionAvailable()) {
+    try {
+      const encryptedBuf = safeStorage.encryptString(value);
+      finalValue = `enc:${encryptedBuf.toString('base64')}`;
+    } catch (err) {
+      console.error(`Failed to encrypt setting for key "${key}":`, err);
+    }
+  }
+
   const stmt = db.prepare(`
     INSERT INTO settings (key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `);
-  stmt.run(key, value);
+  stmt.run(key, finalValue);
 }
