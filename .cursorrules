@@ -1,0 +1,85 @@
+# .cursorrules — WorkLogger AI Project Instructions
+
+Refer to AGENTS.md in the workspace root for the complete project knowledge base.
+
+## Project Identity
+- App: WorkLogger AI (Electron 43+ desktop app)
+- Identity: PrathmeshBondar.WorkLoggerAI
+- Stack: Electron (CommonJS main) + React 19 + TypeScript 6 + Vite 8 + Tailwind CSS v4 + SQLite (better-sqlite3)
+
+## Architecture
+- Main process entry: src/main/index.ts (CommonJS, strict TypeScript)
+- Renderer entry: src/renderer/App.tsx (ESNext, HashRouter, Tailwind v4)
+- Preload bridge: src/preload.ts (WorkLoggerAPI interface → window.api)
+- Database: src/main/database/db.ts (SQLite WAL, 6 tables, safeStorage encryption)
+- IPC handlers: src/main/ipc/handlers.ts (45+ handlers)
+- AI service: src/main/ai/aiService.ts (OpenAI SDK + Ollama via fetch)
+- Exporters: src/main/report/ (docxExporter, pdfExporter, markdownExporter)
+- Services: src/main/services/ (gitService, redmineService, imageStore, templateImporter)
+
+## Database Tables
+- projects (id, name, color, createdAt)
+- project_repos (id, projectId FK, name, path, createdAt)
+- entries (id, projectId FK, date, startDate, endDate, status, title, description, commitMessage, mrDescription, redmineTicket, gitRepoId/Name/Path, imagePaths JSON, tags JSON, dailyLogs JSON, createdAt)
+- templates (id, name, structure JSON, fields JSON)
+- reports (id, month, year, content JSON, outputPath, createdAt)
+- settings (key PK, value — encrypted for sensitive keys via safeStorage)
+- schema_version (version PK, appliedAt)
+
+## Renderer Pages & Routes
+- / → Dashboard (getEntries, getProjects)
+- /timeline → Timeline (getEntries, paginated)
+- /calendar → Calendar (getEntriesByMonth, monthly grid)
+- /search → Search (searchEntries with filters)
+- /reports → ReportEditor (AI report generation, DOCX/PDF/MD export)
+- /templates → Templates (template list, import)
+- /templates/designer → TemplateDesigner (visual section/field builder)
+- /analytics → Analytics (recharts: bar, line, pie, heatmap)
+- /settings → Settings (AI config, Git, Redmine, backup/restore)
+
+## Key Components
+- EntryCard (entry, project, onSelect, onEdit, onDelete) — used in Timeline, Calendar, Dashboard lists
+- EntryDetailModal — full CRUD form with image upload, daily logs, git analysis
+- OverlayApp — quick capture overlay (20+ useState hooks, frameless, transparent, always-on-top)
+- Titlebar — frameless window controls (-webkit-app-region: drag/no-drag)
+- Sidebar — route navigation links
+- ToastContext — global toast notifications via React Context
+- Icons — ~15 SVG icon components
+
+## Security Rules (STRICT — NEVER VIOLATE)
+1. sandbox: true — NEVER disable in any BrowserWindow
+2. contextIsolation: true — ALWAYS enforce
+3. nodeIntegration: false — NEVER enable
+4. Database path: ALWAYS use app.getPath("userData") — NEVER process.cwd()
+5. API keys: ALWAYS encrypt via safeStorage (enc: prefix) — NEVER store plaintext
+6. window.open(): ALWAYS return { action: "deny" } and use shell.openExternal() for http(s) links
+7. will-navigate: ALWAYS prevent unauthorized navigation
+
+## IPC Channel Pattern
+- Add handler: src/main/ipc/handlers.ts → ipcMain.handle('channel', async (event, ...args) => {...})
+- Add to API: src/preload.ts → WorkLoggerAPI interface + api object implementation
+- Update types: src/types/electron.d.ts if Window.api shape changes
+- Renderer call: window.api.methodName()
+
+## Entry Broadcast Pattern
+After entry create/update: BrowserWindow.getAllWindows().forEach(win → win.webContents.send('entry-added', entry))
+Renderer subscribes: window.api.onEntryAdded(callback) returns cleanup function
+
+## Key Conventions
+- UUIDs: crypto.randomUUID() for all IDs
+- Dates: ISO 8601 (YYYY-MM-DD for dates, full ISO for timestamps)
+- JSON in SQLite: Arrays/objects stored as TEXT, parsed with parseJsonArray() helper
+- Entry normalization: All rows pass through normalizeEntryRow() before return
+- Dialog null safety: Always check window nullability before dialog.showOpenDialog(window, options)
+- Template fields: { id, label, type: 'text'|'date'|'textarea', defaultValue, required? }
+- Template sections: { id, label, placeholder: '{{AI_*}}', type: 'paragraph'|'bullet_list'|'table'|'image_grid' }
+
+## Settings Keys
+ai_provider, openai_api_key (encrypted), openai_model, ollama_model, ollama_host, redmine_api_key (encrypted), redmine_url, git_repo_path, employee_name, user_name
+
+## Commands
+- npm run dev — Dev server (Vite + Electron)
+- npm run build — Production build
+- npm run typecheck — Strict type check
+- npm run lint — Oxlint
+- npm run package:win:msix — Build + package MSIX
