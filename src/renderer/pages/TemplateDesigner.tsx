@@ -9,11 +9,25 @@ export interface SectionDef {
   type: 'paragraph' | 'bullet_list' | 'table' | 'image_grid';
 }
 
+interface TemplateFieldDef {
+  id: string;
+  label: string;
+  type: 'text' | 'date' | 'textarea';
+  defaultValue: string;
+  required?: boolean;
+}
+
 const SECTION_TYPE_OPTIONS = [
   { value: 'paragraph', label: 'Paragraph Text' },
   { value: 'bullet_list', label: 'Bullet Points List' },
   { value: 'table', label: 'Structured Table' },
   { value: 'image_grid', label: 'Screenshot Grid' }
+];
+
+const FIELD_TYPE_OPTIONS = [
+  { value: 'text', label: 'Text' },
+  { value: 'date', label: 'Date' },
+  { value: 'textarea', label: 'Long Text' }
 ];
 
 export default function TemplateDesigner() {
@@ -26,6 +40,12 @@ export default function TemplateDesigner() {
   const [includeEmployee, setIncludeEmployee] = useState<boolean>(true);
   const [includeMonth, setIncludeMonth] = useState<boolean>(true);
   const [includeDepartment, setIncludeDepartment] = useState<boolean>(false);
+  const [templateFields, setTemplateFields] = useState<TemplateFieldDef[]>([
+    { id: 'employee_name', label: 'Employee Name', type: 'text', defaultValue: '', required: true },
+    { id: 'appraiser_name', label: 'Appraiser Name', type: 'text', defaultValue: '', required: false },
+    { id: 'date_from', label: 'Date From', type: 'date', defaultValue: '', required: true },
+    { id: 'date_to', label: 'Date To', type: 'date', defaultValue: '', required: true }
+  ]);
   const [sections, setSections] = useState<SectionDef[]>([
     { id: 'summary', label: 'Summary', placeholder: '{{AI_SUMMARY}}', type: 'paragraph' },
     { id: 'contributions', label: 'Major Contributions', placeholder: '{{AI_CONTRIBUTIONS}}', type: 'bullet_list' },
@@ -44,6 +64,7 @@ export default function TemplateDesigner() {
         if (tpl && tpl.structure) {
           setName(tpl.name || 'Custom Template');
           if (tpl.structure.sections) setSections(tpl.structure.sections);
+          if (tpl.fields || tpl.structure.fields) setTemplateFields(tpl.fields || tpl.structure.fields);
           if (tpl.structure.style) setStyle(tpl.structure.style);
           if (tpl.structure.headerFields) {
             setIncludeEmployee(!!tpl.structure.headerFields.includeEmployee);
@@ -94,6 +115,33 @@ export default function TemplateDesigner() {
     });
   };
 
+  const normalizeFieldId = (label: string) =>
+    label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `field_${Date.now()}`;
+
+  const handleAddField = () => {
+    const label = 'Custom Field';
+    setTemplateFields((prev) => [
+      ...prev,
+      { id: `${normalizeFieldId(label)}_${Date.now()}`, label, type: 'text', defaultValue: '', required: false }
+    ]);
+  };
+
+  const handleRemoveField = (index: number) => {
+    setTemplateFields((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleFieldChange = (index: number, key: keyof TemplateFieldDef, value: string | boolean) => {
+    setTemplateFields((prev) => {
+      const updated = [...prev];
+      const next = { ...updated[index], [key]: value };
+      if (key === 'label') {
+        next.id = normalizeFieldId(String(value));
+      }
+      updated[index] = next;
+      return updated;
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || isSaving) return;
@@ -103,6 +151,7 @@ export default function TemplateDesigner() {
       const structure = {
         name,
         sections,
+        fields: templateFields,
         headerFields: {
           title: name,
           includeEmployee,
@@ -116,7 +165,8 @@ export default function TemplateDesigner() {
         await window.api.saveTemplate({
           id: editId || undefined,
           name: name.trim(),
-          structure
+          structure,
+          fields: templateFields
         });
         navigate('/templates');
       }
@@ -251,6 +301,82 @@ export default function TemplateDesigner() {
                   <span>Department</span>
                 </label>
               </div>
+            </div>
+          </div>
+
+          {/* Fillable Fields */}
+          <div className="bg-[#242424] border border-[#333333] rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#333333] pb-2">
+              <h2 className="text-sm font-bold text-[#f8fafc]">
+                Fillable Fields ({templateFields.length})
+              </h2>
+              <button
+                type="button"
+                onClick={handleAddField}
+                className="flex items-center gap-1 text-xs font-semibold bg-[#6ee7b7]/10 hover:bg-[#6ee7b7]/20 text-[#6ee7b7] border border-[#6ee7b7]/30 px-3 py-1 rounded-lg transition-colors"
+              >
+                <PlusIcon size={14} />
+                <span>Add Field</span>
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {templateFields.map((field, idx) => (
+                <div key={`${field.id}-${idx}`} className="bg-[#1a1a1a] border border-[#333333] rounded-xl p-3.5 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[10px] text-[#94a3b8] mb-1">Field Label</label>
+                      <input
+                        type="text"
+                        value={field.label}
+                        onChange={(e) => handleFieldChange(idx, 'label', e.target.value)}
+                        className="w-full bg-[#242424] border border-[#3d3d3d] rounded-lg px-2.5 py-1 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[#94a3b8] mb-1">Type</label>
+                      <select
+                        value={field.type}
+                        onChange={(e) => handleFieldChange(idx, 'type', e.target.value)}
+                        className="w-full bg-[#242424] border border-[#3d3d3d] rounded-lg px-2 py-1 text-xs text-[#f8fafc] outline-none"
+                      >
+                        {FIELD_TYPE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[#94a3b8] mb-1">Fixed Default</label>
+                      <input
+                        type={field.type === 'date' ? 'date' : 'text'}
+                        value={field.defaultValue}
+                        onChange={(e) => handleFieldChange(idx, 'defaultValue', e.target.value)}
+                        className="w-full bg-[#242424] border border-[#3d3d3d] rounded-lg px-2.5 py-1 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-xs text-[#cbd5e1] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!!field.required}
+                        onChange={(e) => handleFieldChange(idx, 'required', e.target.checked)}
+                        className="accent-[#6ee7b7]"
+                      />
+                      <span>Required when generating report</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveField(idx)}
+                      className="text-xs text-[#f87171] hover:text-white"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 

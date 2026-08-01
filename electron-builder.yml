@@ -27,7 +27,9 @@ win:
 nsis:
   oneClick: false
   perMachine: false
+  allowDowngrade: false
   allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
   deleteAppDataOnUninstall: false
   installerIcon: resources/icon.ico
   uninstallerIcon: resources/icon.ico

@@ -12,13 +12,20 @@ export interface Entry {
   id: string;
   projectId: string;
   date: string;
+  startDate?: string;
+  endDate?: string;
+  status?: 'in_progress' | 'completed';
   title: string;
   description: string;
   commitMessage: string;
   mrDescription: string;
   redmineTicket: string;
+  gitRepoId?: string;
+  gitRepoName?: string;
+  gitRepoPath?: string;
   imagePaths: string[];
   tags: string[];
+  dailyLogs?: { date: string; note: string; createdAt: string }[];
   createdAt: string;
 }
 
@@ -26,6 +33,7 @@ export interface Project {
   id: string;
   name: string;
   color: string;
+  repos?: { id: string; projectId: string; name: string; path: string; createdAt: string }[];
 }
 
 interface EntryCardProps {
@@ -65,6 +73,10 @@ export default function EntryCard({
 
   const projectColor = project?.color || '#6ee7b7';
   const projectName = project?.name || 'General';
+  const startDate = entry.startDate || entry.date;
+  const endDate = entry.endDate || '';
+  const isInProgress = entry.status === 'in_progress';
+  const dateLabel = endDate && endDate !== startDate ? `${startDate} to ${endDate}` : startDate;
 
   return (
     <div
@@ -96,6 +108,13 @@ export default function EntryCard({
               {formattedTime}
             </span>
           )}
+          <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono border ${
+            isInProgress
+              ? 'bg-[#fbbf24]/10 text-[#fbbf24] border-[#fbbf24]/30'
+              : 'bg-[#1a1a1a] text-[#94a3b8] border-[#333333]'
+          }`}>
+            {isInProgress ? 'In Progress' : dateLabel}
+          </span>
         </div>
 
         {/* Hover Actions: Edit & Delete */}
@@ -139,6 +158,19 @@ export default function EntryCard({
         </p>
       )}
 
+      {entry.dailyLogs && entry.dailyLogs.length > 0 && (
+        <div className="bg-[#1a1a1a] border border-[#333333] rounded-lg p-2 mb-3 space-y-1">
+          <div className="text-[10px] text-[#6ee7b7] font-mono font-semibold">
+            Daily Logs ({entry.dailyLogs.length})
+          </div>
+          {entry.dailyLogs.slice(-2).map((log, idx) => (
+            <div key={`${log.date}-${idx}`} className="text-[11px] text-[#cbd5e1] line-clamp-1">
+              <span className="text-[#94a3b8] font-mono">{log.date}:</span> {log.note}
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Code Chips Row (MR, Commit, Redmine) */}
       {(entry.mrDescription || entry.commitMessage || entry.redmineTicket) && (
         <div className="flex flex-wrap items-center gap-1.5 mb-3 font-mono text-[11px]">
@@ -160,6 +192,13 @@ export default function EntryCard({
             <span className="inline-flex items-center gap-1 bg-[#1a1a1a] text-[#fde68a] border border-[#d97706]/30 px-2 py-0.5 rounded">
               <TicketIcon size={12} className="text-[#fbbf24]" />
               <span>{entry.redmineTicket}</span>
+            </span>
+          )}
+
+          {(entry.gitRepoName || entry.gitRepoPath) && (
+            <span className="inline-flex items-center gap-1 bg-[#1a1a1a] text-[#bfdbfe] border border-[#2563eb]/30 px-2 py-0.5 rounded">
+              <GitCommitIcon size={12} className="text-[#60a5fa]" />
+              <span className="truncate max-w-[180px]">{entry.gitRepoName || entry.gitRepoPath}</span>
             </span>
           )}
         </div>

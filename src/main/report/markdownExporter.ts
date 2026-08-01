@@ -1,5 +1,15 @@
-export function exportToMarkdown(reportTitle: string, sections: { label: string; type: string; content: string }[]): string {
+export function exportToMarkdown(
+  reportTitle: string,
+  sections: { label: string; type: string; content: string }[],
+  metadata?: { fields?: { label: string; value: string }[] }
+): string {
   let md = `# ${reportTitle}\n\n`;
+  const filledFields = (metadata?.fields || []).filter((field) => field.value);
+  if (filledFields.length > 0) {
+    filledFields.forEach((field) => {
+      md += `**${field.label}:** ${field.value}\n\n`;
+    });
+  }
 
   sections.forEach((sec) => {
     md += `## ${sec.label}\n\n`;

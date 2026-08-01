@@ -27,6 +27,7 @@ export default function ProjectsManager({
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState('');
   const [color, setColor] = useState('#6ee7b7');
+  const [repoDrafts, setRepoDrafts] = useState<Record<string, { name: string; path: string }>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -68,6 +69,65 @@ export default function ProjectsManager({
         }
       } catch (err) {
         console.error('Failed to delete project:', err);
+      }
+    }
+  };
+
+  const handleRepoDraftChange = (projectId: string, key: 'name' | 'path', value: string) => {
+    setRepoDrafts((prev) => ({
+      ...prev,
+      [projectId]: {
+        name: prev[projectId]?.name || '',
+        path: prev[projectId]?.path || '',
+        [key]: value
+      }
+    }));
+  };
+
+  const handleAddRepo = async (projectId: string) => {
+    const draft = repoDrafts[projectId];
+    if (!draft?.name.trim() || !draft?.path.trim() || !window.api?.createProjectRepo) return;
+    const created = await window.api.createProjectRepo({
+      projectId,
+      name: draft.name.trim(),
+      path: draft.path.trim()
+    });
+    const project = projects.find((p) => p.id === projectId);
+    if (project) {
+      onProjectCreated({
+        ...project,
+        repos: [...(project.repos || []), created]
+      });
+    }
+    setRepoDrafts((prev) => ({ ...prev, [projectId]: { name: '', path: '' } }));
+  };
+
+  const handleBrowseRepoPath = async (projectId: string) => {
+    if (!window.api?.selectDirectory) return;
+    const selectedPath = await window.api.selectDirectory();
+    if (selectedPath) {
+      handleRepoDraftChange(projectId, 'path', selectedPath);
+      const fallbackName = selectedPath.split(/[/\\]/).filter(Boolean).pop() || 'Repository';
+      setRepoDrafts((prev) => ({
+        ...prev,
+        [projectId]: {
+          name: prev[projectId]?.name || fallbackName,
+          path: selectedPath
+        }
+      }));
+    }
+  };
+
+  const handleDeleteRepo = async (projectId: string, repoId: string) => {
+    if (!window.api?.deleteProjectRepo) return;
+    const success = await window.api.deleteProjectRepo(repoId);
+    if (success) {
+      const project = projects.find((p) => p.id === projectId);
+      if (project) {
+        onProjectCreated({
+          ...project,
+          repos: (project.repos || []).filter((repo) => repo.id !== repoId)
+        });
       }
     }
   };
@@ -144,32 +204,92 @@ export default function ProjectsManager({
       )}
 
       {/* Projects Grid List */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {projects.map((p) => (
           <div
             key={p.id}
-            className="group flex items-center justify-between bg-[#1a1a1a] border border-[#333333] hover:border-[#444444] rounded-xl px-3.5 py-2.5 transition-all"
+            className="group bg-[#1a1a1a] border border-[#333333] hover:border-[#444444] rounded-xl p-3.5 transition-all space-y-3"
           >
-            <div className="flex items-center gap-2.5 truncate">
-              <span
-                className="w-3 h-3 rounded-full shrink-0"
-                style={{ backgroundColor: p.color || '#6ee7b7' }}
-              />
-              <span className="text-xs font-medium text-[#f8fafc] truncate">
-                {p.name}
-              </span>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 truncate">
+                <span
+                  className="w-3 h-3 rounded-full shrink-0"
+                  style={{ backgroundColor: p.color || '#6ee7b7' }}
+                />
+                <div className="truncate">
+                  <span className="text-xs font-medium text-[#f8fafc] truncate block">
+                    {p.name}
+                  </span>
+                  <span className="text-[10px] text-[#64748b]">
+                    {(p.repos || []).length} repo{(p.repos || []).length === 1 ? '' : 's'}
+                  </span>
+                </div>
+              </div>
+
+              {p.id !== 'general-default' && (
+                <button
+                  type="button"
+                  onClick={() => handleDelete(p.id, p.name)}
+                  className="opacity-0 group-hover:opacity-100 p-1 text-[#94a3b8] hover:text-[#f87171] hover:bg-[#242424] rounded transition-all"
+                  title="Delete Project"
+                >
+                  <TrashIcon size={13} />
+                </button>
+              )}
             </div>
 
-            {p.id !== 'general-default' && (
+            {(p.repos || []).length > 0 && (
+              <div className="space-y-1.5">
+                {(p.repos || []).map((repo) => (
+                  <div key={repo.id} className="flex items-center justify-between gap-2 bg-[#242424] border border-[#333333] rounded-lg px-2.5 py-1.5">
+                    <div className="truncate">
+                      <div className="text-[11px] text-[#bfdbfe] font-semibold truncate">{repo.name}</div>
+                      <div className="text-[10px] text-[#64748b] font-mono truncate">{repo.path}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRepo(p.id, repo.id)}
+                      className="text-[#94a3b8] hover:text-[#f87171] shrink-0"
+                      title="Remove repo"
+                    >
+                      <TrashIcon size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-6 gap-2">
+              <input
+                type="text"
+                placeholder="Repo name"
+                value={repoDrafts[p.id]?.name || ''}
+                onChange={(e) => handleRepoDraftChange(p.id, 'name', e.target.value)}
+                className="sm:col-span-2 bg-[#242424] border border-[#3d3d3d] rounded-lg px-2.5 py-1.5 text-[11px] text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
+              />
+              <input
+                type="text"
+                placeholder="/path/to/repo"
+                value={repoDrafts[p.id]?.path || ''}
+                onChange={(e) => handleRepoDraftChange(p.id, 'path', e.target.value)}
+                className="sm:col-span-2 bg-[#242424] border border-[#3d3d3d] rounded-lg px-2.5 py-1.5 text-[11px] text-[#f8fafc] outline-none focus:border-[#6ee7b7] font-mono"
+              />
               <button
                 type="button"
-                onClick={() => handleDelete(p.id, p.name)}
-                className="opacity-0 group-hover:opacity-100 p-1 text-[#94a3b8] hover:text-[#f87171] hover:bg-[#242424] rounded transition-all"
-                title="Delete Project"
+                onClick={() => handleBrowseRepoPath(p.id)}
+                className="bg-[#242424] hover:bg-[#2a2a2a] text-[#bfdbfe] border border-[#2563eb]/30 rounded-lg text-[11px] font-bold"
               >
-                <TrashIcon size={13} />
+                Browse
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => handleAddRepo(p.id)}
+                disabled={!repoDrafts[p.id]?.name?.trim() || !repoDrafts[p.id]?.path?.trim()}
+                className="bg-[#6ee7b7]/10 hover:bg-[#6ee7b7]/20 text-[#6ee7b7] border border-[#6ee7b7]/30 rounded-lg text-[11px] font-bold disabled:opacity-40"
+              >
+                Add
+              </button>
+            </div>
           </div>
         ))}
       </div>

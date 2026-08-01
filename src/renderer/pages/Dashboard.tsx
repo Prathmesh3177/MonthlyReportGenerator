@@ -55,16 +55,17 @@ export default function Dashboard() {
   });
 
   // Filter Today's Entries
-  const todayEntries = entries.filter((e) => e.date === todayStr);
+  const todayEntries = entries.filter((e) => (e.startDate || e.date) === todayStr);
+  const inProgressEntries = entries.filter((e) => e.status === 'in_progress');
 
   // Stats Calculations
   const entriesThisMonth = entries.filter((e) => {
-    const d = new Date(e.date);
+    const d = new Date(e.startDate || e.date);
     return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
   }).length;
 
   const entriesThisWeek = entries.filter((e) => {
-    const d = new Date(e.date);
+    const d = new Date(e.startDate || e.date);
     const diffDays = Math.abs(now.getTime() - d.getTime()) / (1000 * 3600 * 24);
     return diffDays <= 7;
   }).length;
@@ -100,7 +101,12 @@ export default function Dashboard() {
   };
 
   const handleProjectCreated = (newProject: Project) => {
-    setProjects((prev) => [...prev, newProject]);
+    setProjects((prev) => {
+      const exists = prev.some((project) => project.id === newProject.id);
+      return exists
+        ? prev.map((project) => (project.id === newProject.id ? newProject : project))
+        : [...prev, newProject];
+    });
   };
 
   const handleProjectDeleted = (deletedId: string) => {
@@ -171,6 +177,32 @@ export default function Dashboard() {
           <div className="text-2xl font-bold text-[#6ee7b7] mt-1 font-mono">{projects.length}</div>
         </div>
       </div>
+
+      {/* Today's Entries Section */}
+      {inProgressEntries.length > 0 && (
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-bold text-[#f8fafc] flex items-center gap-2">
+              <span>In Progress Tasks</span>
+              <span className="text-xs bg-[#fbbf24]/15 text-[#fbbf24] px-2 py-0.5 rounded-full font-mono font-medium">
+                {inProgressEntries.length}
+              </span>
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {inProgressEntries.map((entry) => (
+              <EntryCard
+                key={`active-${entry.id}`}
+                entry={entry}
+                project={projects.find((p) => p.id === entry.projectId)}
+                onSelect={handleSelectEntry}
+                onEdit={handleEditEntry}
+                onDelete={handleDeleteEntry}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Today's Entries Section */}
       <div>

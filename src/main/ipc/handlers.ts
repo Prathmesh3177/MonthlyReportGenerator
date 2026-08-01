@@ -8,6 +8,7 @@ import { exportToMarkdown } from '../report/markdownExporter';
 import * as gitService from '../services/gitService';
 import * as redmineService from '../services/redmineService';
 import { saveImageFile } from '../services/imageStore';
+import { importTemplateFile } from '../services/templateImporter';
 
 export function registerIpcHandlers(options?: {
   toggleOverlay?: () => void;
@@ -44,6 +45,30 @@ export function registerIpcHandlers(options?: {
     return db.updateEntry(id, updates);
   });
 
+  ipcMain.handle('db:addDailyLog', async (_event, entryId: string, log: { date: string; note: string }) => {
+    const updated = db.addDailyLog(entryId, log);
+    if (updated) {
+      BrowserWindow.getAllWindows().forEach((win) => {
+        if (!win.isDestroyed()) {
+          win.webContents.send('entry-added', updated);
+        }
+      });
+    }
+    return updated;
+  });
+
+  ipcMain.handle('db:completeTask', async (_event, entryId: string, endDate: string) => {
+    const updated = db.completeTask(entryId, endDate);
+    if (updated) {
+      BrowserWindow.getAllWindows().forEach((win) => {
+        if (!win.isDestroyed()) {
+          win.webContents.send('entry-added', updated);
+        }
+      });
+    }
+    return updated;
+  });
+
   ipcMain.handle('db:deleteEntry', async (_event, id: string) => {
     return db.deleteEntry(id);
   });
@@ -60,11 +85,27 @@ export function registerIpcHandlers(options?: {
     return db.deleteProject(id);
   });
 
+  ipcMain.handle('db:getProjectRepos', async (_event, projectId?: string) => {
+    return db.getProjectRepos(projectId);
+  });
+
+  ipcMain.handle('db:createProjectRepo', async (_event, repo: { projectId: string; name: string; path: string }) => {
+    return db.createProjectRepo(repo);
+  });
+
+  ipcMain.handle('db:updateProjectRepo', async (_event, id: string, updates: { name?: string; path?: string }) => {
+    return db.updateProjectRepo(id, updates);
+  });
+
+  ipcMain.handle('db:deleteProjectRepo', async (_event, id: string) => {
+    return db.deleteProjectRepo(id);
+  });
+
   ipcMain.handle('db:getTemplates', async () => {
     return db.getTemplates();
   });
 
-  ipcMain.handle('db:saveTemplate', async (_event, template: { id?: string; name: string; structure: any }) => {
+  ipcMain.handle('db:saveTemplate', async (_event, template: { id?: string; name: string; structure: any; fields?: db.TemplateField[] }) => {
     return db.saveTemplate(template);
   });
 
@@ -80,8 +121,27 @@ export function registerIpcHandlers(options?: {
     return db.saveReport(report);
   });
 
-  ipcMain.handle('db:generateReport', async (_event, month: number, year: number, templateId: string, customPrompt?: string) => {
-    return db.generateReport(month, year, templateId, customPrompt);
+  ipcMain.handle('db:generateReport', async (_event, month: number, year: number, templateId: string, customPrompt?: string, fieldValues?: Record<string, string>) => {
+    return db.generateReport(month, year, templateId, customPrompt, fieldValues);
+  });
+
+  ipcMain.handle('template:importFile', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(window || undefined, {
+      title: 'Import Report Template',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Report Templates', extensions: ['pdf', 'docx'] },
+        { name: 'PDF', extensions: ['pdf'] },
+        { name: 'Word Document', extensions: ['docx'] }
+      ]
+    });
+
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+
+    return importTemplateFile(result.filePaths[0]);
   });
 
   ipcMain.handle('db:getAnalytics', async (_event, month: number, year: number) => {
@@ -106,7 +166,7 @@ export function registerIpcHandlers(options?: {
   });
 
   // --- Exporters IPC Handlers ---
-  ipcMain.handle('export:docx', async (event, reportTitle: string, sections: any[], imagePaths?: string[]) => {
+  ipcMain.handle('export:docx', async (event, reportTitle: string, sections: any[], imagePaths?: string[], metadata?: any) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showSaveDialog(window || undefined, {
       title: 'Export Report as DOCX',
@@ -118,11 +178,11 @@ export function registerIpcHandlers(options?: {
       return { success: false, filePath: '' };
     }
 
-    await exportToDocx(reportTitle, sections, result.filePath, imagePaths || []);
+    await exportToDocx(reportTitle, sections, result.filePath, imagePaths || [], metadata);
     return { success: true, filePath: result.filePath };
   });
 
-  ipcMain.handle('export:pdf', async (event, reportTitle: string, sections: any[]) => {
+  ipcMain.handle('export:pdf', async (event, reportTitle: string, sections: any[], metadata?: any) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showSaveDialog(window || undefined, {
       title: 'Export Report as PDF',
@@ -134,12 +194,12 @@ export function registerIpcHandlers(options?: {
       return { success: false, filePath: '' };
     }
 
-    await exportToPdf(reportTitle, sections, result.filePath);
+    await exportToPdf(reportTitle, sections, result.filePath, metadata);
     return { success: true, filePath: result.filePath };
   });
 
-  ipcMain.handle('export:markdown', async (_event, reportTitle: string, sections: any[]) => {
-    return exportToMarkdown(reportTitle, sections);
+  ipcMain.handle('export:markdown', async (_event, reportTitle: string, sections: any[], metadata?: any) => {
+    return exportToMarkdown(reportTitle, sections, metadata);
   });
 
   // --- Git Service Handlers ---
@@ -151,6 +211,11 @@ export function registerIpcHandlers(options?: {
   ipcMain.handle('git:validate', async (_event, repoPath?: string) => {
     const targetPath = repoPath || db.getSetting('git_repo_path') || '';
     return gitService.validateGitRepo(targetPath);
+  });
+
+  ipcMain.handle('git:analyzeCommit', async (_event, commitRefOrMessage: string, repoPath?: string) => {
+    const targetPath = repoPath || db.getSetting('git_repo_path') || '';
+    return gitService.analyzeCommit(targetPath, commitRefOrMessage);
   });
 
   // --- Redmine Service Handlers ---
@@ -262,5 +327,17 @@ export function registerIpcHandlers(options?: {
       return [];
     }
     return result.filePaths;
+  });
+
+  ipcMain.handle('select-directory', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(window || undefined, {
+      properties: ['openDirectory'],
+      title: 'Select Git Repository Folder'
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return '';
+    }
+    return result.filePaths[0];
   });
 }

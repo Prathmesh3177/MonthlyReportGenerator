@@ -52,13 +52,25 @@ export function createOverlayWindow(isDev: boolean, devServerUrl?: string): Brow
   });
 
   if (isDev && devServerUrl) {
-    overlayWindow.loadURL(`${devServerUrl}/src/renderer/overlay/overlay.html`);
+    overlayWindow.loadURL(`${devServerUrl}/src/renderer/overlay/overlay.html`).catch((err) => {
+      console.error('Failed to load overlay dev URL:', err);
+    });
   } else {
     const targetPath = getOverlayHtmlPath();
     overlayWindow.loadFile(targetPath).catch((err) => {
       console.error('Failed to load overlay HTML file:', err);
     });
   }
+
+  overlayWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error(`Overlay failed to load ${validatedURL}: ${errorCode} ${errorDescription}`);
+  });
+
+  overlayWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (isDev) {
+      console.log(`[overlay:${level}] ${message} (${sourceId}:${line})`);
+    }
+  });
 
   // Intercept Escape key natively in main process for instant close
   overlayWindow.webContents.on('before-input-event', (event, input) => {

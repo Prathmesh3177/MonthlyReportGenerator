@@ -33,6 +33,8 @@ export default function EntryDetailModal({
   const [isEditing, setIsEditing] = useState(false);
   const [projectId, setProjectId] = useState('');
   const [date, setDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [status, setStatus] = useState<'in_progress' | 'completed'>('completed');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [mrDescription, setMrDescription] = useState('');
@@ -40,12 +42,16 @@ export default function EntryDetailModal({
   const [redmineTicket, setRedmineTicket] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [imagePaths, setImagePaths] = useState<string[]>([]);
+  const [dailyLogDate, setDailyLogDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [dailyLogNote, setDailyLogNote] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (entry) {
       setProjectId(entry.projectId || (projects[0]?.id ?? 'general-default'));
-      setDate(entry.date || '');
+      setDate(entry.startDate || entry.date || '');
+      setEndDate(entry.endDate || '');
+      setStatus(entry.status || 'completed');
       setTitle(entry.title || '');
       setDescription(entry.description || '');
       setMrDescription(entry.mrDescription || '');
@@ -96,6 +102,9 @@ export default function EntryDetailModal({
       const updates = {
         projectId,
         date,
+        startDate: date,
+        endDate,
+        status: endDate ? 'completed' : status,
         title: title.trim() || 'Work Entry',
         description,
         mrDescription,
@@ -116,6 +125,31 @@ export default function EntryDetailModal({
       console.error('Failed to update entry:', err);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleAddDailyLog = async () => {
+    if (!dailyLogNote.trim() || !window.api?.addDailyLog) return;
+    const updated = await window.api.addDailyLog(entry.id, {
+      date: dailyLogDate,
+      note: dailyLogNote.trim()
+    });
+    if (updated) {
+      onUpdate(updated);
+      setDailyLogNote('');
+      setStatus('in_progress');
+      setEndDate('');
+    }
+  };
+
+  const handleCompleteTask = async () => {
+    if (!window.api?.completeTask) return;
+    const completedOn = endDate || new Date().toISOString().split('T')[0];
+    const updated = await window.api.completeTask(entry.id, completedOn);
+    if (updated) {
+      onUpdate(updated);
+      setEndDate(completedOn);
+      setStatus('completed');
     }
   };
 
@@ -147,7 +181,14 @@ export default function EntryDetailModal({
                 {currentProject.name}
               </span>
             )}
-            <span className="text-xs text-[#94a3b8] font-mono">{entry.date}</span>
+            <span className="text-xs text-[#94a3b8] font-mono">
+              {entry.startDate || entry.date}{entry.endDate ? ` to ${entry.endDate}` : ''}
+            </span>
+            {entry.status === 'in_progress' && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#fbbf24]/10 text-[#fbbf24] border border-[#fbbf24]/30 font-mono">
+                In Progress
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -204,6 +245,60 @@ export default function EntryDetailModal({
                     {entry.description}
                   </p>
                 )}
+              </div>
+
+              <div className="bg-[#141414] p-4 rounded-xl border border-[#2a2a2a] space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="text-xs text-[#94a3b8] uppercase tracking-wider font-semibold">
+                    Daily Sub-Entries
+                  </h4>
+                  {entry.status === 'in_progress' && (
+                    <button
+                      type="button"
+                      onClick={handleCompleteTask}
+                      className="px-3 py-1.5 text-xs font-bold bg-[#6ee7b7] hover:bg-[#34d399] text-[#064e3b] rounded-lg"
+                    >
+                      Mark Complete
+                    </button>
+                  )}
+                </div>
+
+                {entry.dailyLogs && entry.dailyLogs.length > 0 ? (
+                  <div className="space-y-2">
+                    {entry.dailyLogs.map((log, idx) => (
+                      <div key={`${log.createdAt}-${idx}`} className="border-l-2 border-[#6ee7b7]/40 pl-3 py-1">
+                        <div className="text-[11px] text-[#6ee7b7] font-mono">{log.date}</div>
+                        <div className="text-xs text-[#cbd5e1] whitespace-pre-wrap">{log.note}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#64748b]">No daily progress has been added for this task yet.</p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-[#2a2a2a]">
+                  <input
+                    type="date"
+                    value={dailyLogDate}
+                    onChange={(e) => setDailyLogDate(e.target.value)}
+                    className="bg-[#1e1e1e] border border-[#333333] rounded-lg px-3 py-2 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
+                  />
+                  <input
+                    type="text"
+                    value={dailyLogNote}
+                    onChange={(e) => setDailyLogNote(e.target.value)}
+                    placeholder="Progress note"
+                    className="sm:col-span-2 bg-[#1e1e1e] border border-[#333333] rounded-lg px-3 py-2 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddDailyLog}
+                    disabled={!dailyLogNote.trim()}
+                    className="px-3 py-2 text-xs font-bold bg-[#2a2a2a] hover:bg-[#333333] text-[#6ee7b7] border border-[#6ee7b7]/30 rounded-lg disabled:opacity-40"
+                  >
+                    Add Progress
+                  </button>
+                </div>
               </div>
 
               {/* Technical Metadata Chips */}
@@ -303,13 +398,36 @@ export default function EntryDetailModal({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#94a3b8] mb-1">Date</label>
+                  <label className="block text-xs font-medium text-[#94a3b8] mb-1">Start Date</label>
                   <input
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                     className="w-full bg-[#141414] border border-[#333333] rounded-lg px-3 py-2 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#94a3b8] mb-1">End Date</label>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => {
+                      setEndDate(e.target.value);
+                      setStatus(e.target.value ? 'completed' : 'in_progress');
+                    }}
+                    className="w-full bg-[#141414] border border-[#333333] rounded-lg px-3 py-2 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#94a3b8] mb-1">Status</label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as 'in_progress' | 'completed')}
+                    className="w-full bg-[#141414] border border-[#333333] rounded-lg px-3 py-2 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
+                  >
+                    <option value="in_progress">In Progress</option>
+                    <option value="completed">Completed</option>
+                  </select>
                 </div>
               </div>
 

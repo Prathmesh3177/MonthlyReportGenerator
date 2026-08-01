@@ -1,9 +1,29 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 
 interface Project {
   id: string;
   name: string;
   color: string;
+  repos?: ProjectRepo[];
+}
+
+interface ProjectRepo {
+  id: string;
+  projectId: string;
+  name: string;
+  path: string;
+  createdAt: string;
+}
+
+interface Entry {
+  id: string;
+  title: string;
+  description: string;
+  projectId: string;
+  startDate?: string;
+  endDate?: string;
+  date: string;
+  status?: 'in_progress' | 'completed';
 }
 
 interface GitCommit {
@@ -27,8 +47,15 @@ const AVAILABLE_TAGS = ['Backend', 'Frontend', 'Bug', 'Feature', 'Meeting', 'Res
 
 export default function OverlayApp() {
   const [projects, setProjects] = useState<Project[]>([]);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [captureMode, setCaptureMode] = useState<'new' | 'progress'>('new');
+  const [selectedEntryId, setSelectedEntryId] = useState<string>('');
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
-  const [date, setDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [selectedRepoId, setSelectedRepoId] = useState<string>('');
+  const [startDate, setStartDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [endDate, setEndDate] = useState<string>('');
+  const [progressDate, setProgressDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [progressNote, setProgressNote] = useState<string>('');
   const [mrDescription, setMrDescription] = useState<string>('');
   const [commitMessage, setCommitMessage] = useState<string>('');
   const [redmineTicket, setRedmineTicket] = useState<string>('');
@@ -42,6 +69,8 @@ export default function OverlayApp() {
   const [gitEnabled, setGitEnabled] = useState<boolean>(false);
   const [gitCommits, setGitCommits] = useState<GitCommit[]>([]);
   const [showGitModal, setShowGitModal] = useState<boolean>(false);
+  const [isAnalyzingGit, setIsAnalyzingGit] = useState<boolean>(false);
+  const lastAnalyzedCommitRef = useRef<string>('');
 
   const [redmineEnabled, setRedmineEnabled] = useState<boolean>(false);
   const [fetchedRedmineTicket, setFetchedRedmineTicket] = useState<RedmineTicket | null>(null);
@@ -57,6 +86,19 @@ export default function OverlayApp() {
           setProjects(fetched);
           if (fetched.length > 0 && !selectedProjectId) {
             setSelectedProjectId(fetched[0].id);
+            setSelectedRepoId(fetched[0].repos?.[0]?.id || '');
+          }
+        }
+        if (window.api.getEntries) {
+          const fetchedEntries = await window.api.getEntries();
+          const activeEntries = (fetchedEntries || []).filter((entry: Entry) =>
+            entry.status === 'in_progress' || !entry.endDate
+          );
+          setEntries(activeEntries);
+          if (activeEntries.length > 0 && !selectedEntryId) {
+            setSelectedEntryId(activeEntries[0].id);
+          } else if (activeEntries.length === 0 && selectedEntryId) {
+            setSelectedEntryId('');
           }
         }
         if (window.api.getSetting) {
@@ -70,7 +112,18 @@ export default function OverlayApp() {
     } catch (err) {
       console.error('Failed to fetch initial data:', err);
     }
-  }, [selectedProjectId]);
+  }, [selectedProjectId, selectedEntryId]);
+
+  const selectedProject = projects.find((project) => project.id === selectedProjectId);
+  const projectRepos = selectedProject?.repos || [];
+  const selectedRepo = projectRepos.find((repo) => repo.id === selectedRepoId);
+  const canUseGit = gitEnabled || !!selectedRepo;
+
+  useEffect(() => {
+    if (!selectedRepoId || !projectRepos.some((repo) => repo.id === selectedRepoId)) {
+      setSelectedRepoId(projectRepos[0]?.id || '');
+    }
+  }, [selectedProjectId, projectRepos.length]);
 
   useEffect(() => {
     loadInitialData();
@@ -129,7 +182,7 @@ export default function OverlayApp() {
   const handleOpenGitModal = async () => {
     try {
       if (window.api && window.api.fetchGitCommits) {
-        const commits = await window.api.fetchGitCommits();
+        const commits = await window.api.fetchGitCommits(selectedRepo?.path);
         setGitCommits(commits || []);
         setShowGitModal(true);
       }
@@ -138,12 +191,35 @@ export default function OverlayApp() {
     }
   };
 
-  const handleSelectGitCommit = (commit: GitCommit) => {
+  const applyGitAnalysis = async (commitText: string) => {
+    const normalizedCommitText = commitText.trim();
+    if (!canUseGit || !normalizedCommitText || !window.api?.analyzeGitCommit) return;
+    if (lastAnalyzedCommitRef.current === normalizedCommitText || isAnalyzingGit) return;
+    lastAnalyzedCommitRef.current = normalizedCommitText;
+    setIsAnalyzingGit(true);
+    try {
+      const result = await window.api.analyzeGitCommit(normalizedCommitText, selectedRepo?.path);
+      if (result?.note) {
+        setNotes((prev) => {
+          if (!prev.trim()) return result.note;
+          if (prev.includes(result.note)) return prev;
+          return `${prev.trim()}\n\n${result.note}`;
+        });
+      }
+    } catch (err) {
+      console.error('Failed to analyze git commit:', err);
+    } finally {
+      setIsAnalyzingGit(false);
+    }
+  };
+
+  const handleSelectGitCommit = async (commit: GitCommit) => {
     setCommitMessage(commit.message);
     if (!notes.trim()) {
       setNotes(commit.message);
     }
     setShowGitModal(false);
+    await applyGitAnalysis(commit.hash || commit.message);
   };
 
   // Redmine Integration Handlers
@@ -240,14 +316,34 @@ export default function OverlayApp() {
     setIsSaving(true);
 
     try {
+      if (captureMode === 'progress') {
+        if (window.api?.addDailyLog && selectedEntryId && progressNote.trim()) {
+          await window.api.addDailyLog(selectedEntryId, {
+            date: progressDate,
+            note: progressNote.trim()
+          });
+        }
+        setProgressNote('');
+        if (window.api && window.api.closeOverlay) {
+          await window.api.closeOverlay();
+        }
+        return;
+      }
+
       const entryPayload = {
         projectId: selectedProjectId || (projects.length > 0 ? projects[0].id : 'general-default'),
-        date,
+        date: startDate,
+        startDate,
+        endDate,
+        status: endDate ? 'completed' as const : 'in_progress' as const,
         title: notes.trim() || mrDescription.trim() || commitMessage.trim() || 'Quick Capture',
         description: notes,
         commitMessage,
         mrDescription,
         redmineTicket,
+        gitRepoId: selectedRepo?.id || '',
+        gitRepoName: selectedRepo?.name || '',
+        gitRepoPath: selectedRepo?.path || '',
         imagePaths,
         tags: selectedTags
       };
@@ -264,6 +360,7 @@ export default function OverlayApp() {
       setSelectedTags([]);
       setImagePaths([]);
       setFetchedRedmineTicket(null);
+      setEndDate('');
 
       // Close overlay
       if (window.api && window.api.closeOverlay) {
@@ -387,13 +484,197 @@ export default function OverlayApp() {
       >
         {/* Project & Date Row */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={() => setCaptureMode('new')}
+            style={{
+              backgroundColor: captureMode === 'new' ? 'rgba(110, 231, 183, 0.16)' : '#262626',
+              color: captureMode === 'new' ? '#6ee7b7' : '#9ca3af',
+              border: captureMode === 'new' ? '1px solid #6ee7b7' : '1px solid #3d3d3d',
+              borderRadius: '6px',
+              padding: '7px',
+              fontSize: '11px',
+              cursor: 'pointer'
+            }}
+          >
+            New Task
+          </button>
+          <button
+            type="button"
+            onClick={() => setCaptureMode('progress')}
+            style={{
+              backgroundColor: captureMode === 'progress' ? 'rgba(110, 231, 183, 0.16)' : '#262626',
+              color: captureMode === 'progress' ? '#6ee7b7' : '#9ca3af',
+              border: captureMode === 'progress' ? '1px solid #6ee7b7' : '1px solid #3d3d3d',
+              borderRadius: '6px',
+              padding: '7px',
+              fontSize: '11px',
+              cursor: 'pointer'
+            }}
+          >
+            Add Daily Progress
+          </button>
+        </div>
+
+        {captureMode === 'progress' ? (
+          <>
+            {entries.length === 0 ? (
+              <div
+                style={{
+                  backgroundColor: '#141414',
+                  border: '1px dashed #3d3d3d',
+                  borderRadius: '8px',
+                  padding: '14px',
+                  color: '#9ca3af',
+                  fontSize: '12px',
+                  lineHeight: 1.5
+                }}
+              >
+                No open multi-day task found. Create a new task without an end date, then daily progress can be added here.
+                <button
+                  type="button"
+                  onClick={() => setCaptureMode('new')}
+                  style={{
+                    display: 'block',
+                    marginTop: '10px',
+                    backgroundColor: '#6ee7b7',
+                    border: 'none',
+                    borderRadius: '6px',
+                    color: '#064e3b',
+                    padding: '7px 10px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Create Open Task
+                </button>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>
+                    Open Task
+                  </label>
+                  <select
+                    value={selectedEntryId}
+                    onChange={(e) => setSelectedEntryId(e.target.value)}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#262626',
+                      border: '1px solid #3d3d3d',
+                      borderRadius: '6px',
+                      color: '#f3f4f6',
+                      padding: '6px 8px',
+                      fontSize: '12px',
+                      outline: 'none'
+                    }}
+                  >
+                    {entries.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.title || entry.description || 'Open task'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '8px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>
+                  Log Date
+                </label>
+                <input
+                  type="date"
+                  value={progressDate}
+                  onChange={(e) => setProgressDate(e.target.value)}
+                  style={{
+                    width: '100%',
+                    backgroundColor: '#262626',
+                    border: '1px solid #3d3d3d',
+                    borderRadius: '6px',
+                    color: '#f3f4f6',
+                    padding: '5px 8px',
+                    fontSize: '12px',
+                    outline: 'none'
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>
+                  Progress Note
+                </label>
+                <input
+                  type="text"
+                  value={progressNote}
+                  onChange={(e) => setProgressNote(e.target.value)}
+                  placeholder="What changed today?"
+                  style={{
+                    width: '100%',
+                    backgroundColor: '#262626',
+                    border: '1px solid #3d3d3d',
+                    borderRadius: '6px',
+                    color: '#f3f4f6',
+                    padding: '6px 8px',
+                    fontSize: '12px',
+                    outline: 'none'
+                  }}
+                />
+              </div>
+                </div>
+              </>
+            )}
+            <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', paddingTop: '6px' }}>
+              <button
+                type="button"
+                onClick={handleClose}
+                style={{
+                  flex: 1,
+                  backgroundColor: '#262626',
+                  border: '1px solid #3d3d3d',
+                  borderRadius: '6px',
+                  color: '#9ca3af',
+                  padding: '8px',
+                  fontSize: '12px',
+                  fontWeight: 500,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving || !selectedEntryId || !progressNote.trim()}
+                style={{
+                  flex: 2,
+                  backgroundColor: '#6ee7b7',
+                  border: 'none',
+                  borderRadius: '6px',
+                  color: '#064e3b',
+                  padding: '8px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: isSaving ? 'not-allowed' : 'pointer',
+                  opacity: isSaving || !selectedEntryId || !progressNote.trim() ? 0.7 : 1
+                }}
+              >
+                {isSaving ? 'Saving...' : 'Save Progress'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+        {/* Project & Date Row */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.1fr 0.9fr 0.9fr', gap: '8px' }}>
           <div>
             <label style={{ display: 'block', fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>
               Project
             </label>
             <select
               value={selectedProjectId}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
+              onChange={(e) => {
+                setSelectedProjectId(e.target.value);
+                const nextProject = projects.find((proj) => proj.id === e.target.value);
+                setSelectedRepoId(nextProject?.repos?.[0]?.id || '');
+              }}
               style={{
                 width: '100%',
                 backgroundColor: '#262626',
@@ -415,12 +696,64 @@ export default function OverlayApp() {
 
           <div>
             <label style={{ display: 'block', fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>
-              Date
+              Repo
+            </label>
+            <select
+              value={selectedRepoId}
+              onChange={(e) => setSelectedRepoId(e.target.value)}
+              disabled={projectRepos.length === 0}
+              style={{
+                width: '100%',
+                backgroundColor: '#262626',
+                border: '1px solid #3d3d3d',
+                borderRadius: '6px',
+                color: projectRepos.length === 0 ? '#64748b' : '#f3f4f6',
+                padding: '6px 8px',
+                fontSize: '12px',
+                outline: 'none'
+              }}
+            >
+              {projectRepos.length === 0 ? (
+                <option value="">Global Git repo</option>
+              ) : (
+                projectRepos.map((repo) => (
+                  <option key={repo.id} value={repo.id}>
+                    {repo.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>
+              Start
             </label>
             <input
               type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              style={{
+                width: '100%',
+                backgroundColor: '#262626',
+                border: '1px solid #3d3d3d',
+                borderRadius: '6px',
+                color: '#f3f4f6',
+                padding: '5px 8px',
+                fontSize: '12px',
+                outline: 'none'
+              }}
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>
+              End
+            </label>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
               style={{
                 width: '100%',
                 backgroundColor: '#262626',
@@ -533,20 +866,37 @@ export default function OverlayApp() {
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
             <label style={{ fontSize: '11px', color: '#9ca3af' }}>Commit Message</label>
-            {gitEnabled && (
-              <button
-                type="button"
-                onClick={handleOpenGitModal}
-                style={{ background: 'none', border: 'none', color: '#6ee7b7', fontSize: '10px', cursor: 'pointer' }}
-              >
-                + Import from Git
-              </button>
+            {canUseGit && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => applyGitAnalysis(commitMessage)}
+                  disabled={isAnalyzingGit || !commitMessage.trim()}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: isAnalyzingGit || !commitMessage.trim() ? '#4b5563' : '#6ee7b7',
+                    fontSize: '10px',
+                    cursor: isAnalyzingGit || !commitMessage.trim() ? 'not-allowed' : 'pointer'
+                  }}
+                >
+                  {isAnalyzingGit ? 'Analyzing...' : 'Analyze'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenGitModal}
+                  style={{ background: 'none', border: 'none', color: '#6ee7b7', fontSize: '10px', cursor: 'pointer' }}
+                >
+                  + Import
+                </button>
+              </div>
             )}
           </div>
           <input
             type="text"
             placeholder="feat(core): implement export handler"
             value={commitMessage}
+            onBlur={() => applyGitAnalysis(commitMessage)}
             onChange={(e) => setCommitMessage(e.target.value)}
             style={{
               width: '100%',
@@ -727,6 +1077,8 @@ export default function OverlayApp() {
             {isSaving ? 'Saving...' : 'Save Entry (Enter)'}
           </button>
         </div>
+          </>
+        )}
       </form>
     </div>
   );

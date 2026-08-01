@@ -44,7 +44,9 @@ function createMainWindow(): BrowserWindow {
   });
 
   if (isDev()) {
-    mainWindow.loadURL(DEV_SERVER_URL);
+    mainWindow.loadURL(DEV_SERVER_URL).catch((err) => {
+      console.error('Failed to load Vite dev server:', DEV_SERVER_URL, err);
+    });
   } else {
     const candidatePaths = [
       path.join(__dirname, '../../dist/index.html'),
@@ -56,6 +58,23 @@ function createMainWindow(): BrowserWindow {
       console.error('Failed to load main index.html:', err);
     });
   }
+
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error(`Main window failed to load ${validatedURL}: ${errorCode} ${errorDescription}`);
+  });
+
+  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (isDev()) {
+      console.log(`[renderer:${level}] ${message} (${sourceId}:${line})`);
+    }
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (isDev() && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
 
   // Minimize to tray instead of closing
   mainWindow.on('close', (event) => {
@@ -159,8 +178,8 @@ function createTray(): void {
 
 function registerOverlayShortcuts(): void {
   const shortcuts = process.platform === 'darwin'
-    ? [PRIMARY_SHORTCUT, 'Control+Shift+Space']
-    : [PRIMARY_SHORTCUT];
+    ? [PRIMARY_SHORTCUT, 'Control+Shift+Space', 'CommandOrControl+Option+Space', 'CommandOrControl+Shift+O']
+    : [PRIMARY_SHORTCUT, 'CommandOrControl+Alt+Space'];
 
   const registeredShortcuts = new Set<string>();
 
@@ -173,6 +192,7 @@ function registerOverlayShortcuts(): void {
 
     if (registered) {
       registeredShortcuts.add(accelerator);
+      console.log(`Registered global shortcut: ${accelerator}`);
     } else {
       console.warn(`Global shortcut ${accelerator} registration failed.`);
     }
@@ -197,15 +217,22 @@ if (!gotTheLock) {
 app.whenReady().then(() => {
   // Set Content-Security-Policy session headers
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const scriptSrc = isDev()
+      ? "script-src 'self' 'unsafe-eval' 'unsafe-inline'; "
+      : "script-src 'self'; ";
+    const connectSrc = isDev()
+      ? "connect-src 'self' ws: http://127.0.0.1:* http://localhost:* https://api.openai.com http://localhost:11434; "
+      : "connect-src 'self' https://api.openai.com http://localhost:11434; ";
+
     callback({
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
           "default-src 'self'; " +
-          "script-src 'self' 'unsafe-eval'; " +
+          scriptSrc +
           "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
           "font-src 'self' https://fonts.gstatic.com; " +
-          "connect-src 'self' https://api.openai.com http://localhost:11434; " +
+          connectSrc +
           "img-src 'self' data: file:;"
         ]
       }

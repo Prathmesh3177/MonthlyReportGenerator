@@ -16,10 +16,12 @@ export async function exportToDocx(
   reportTitle: string,
   sections: { label: string; type: string; content: string }[],
   outputPath: string,
-  imagePaths: string[] = []
+  imagePaths: string[] = [],
+  metadata?: { fields?: { label: string; value: string }[] }
 ): Promise<void> {
-  const employeeName = db.getSetting('employee_name') || db.getSetting('user_name') || 'Employee';
+  const employeeName = metadata?.fields?.find((field) => /employee|name/i.test(field.label))?.value || db.getSetting('employee_name') || db.getSetting('user_name') || 'Employee';
   const generatedDate = new Date().toLocaleDateString();
+  const filledFields = (metadata?.fields || []).filter((field) => field.value);
 
   const docChildren: Paragraph[] = [];
 
@@ -52,6 +54,24 @@ export async function exportToDocx(
       ]
     })
   );
+
+  if (filledFields.length > 0) {
+    const fieldLine = filledFields.map((field) => `${field.label}: ${field.value}`).join('   |   ');
+    docChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 300 },
+        children: [
+          new TextRun({
+            text: fieldLine,
+            size: 19,
+            font: 'Calibri',
+            color: '444444'
+          })
+        ]
+      })
+    );
+  }
 
   // Sections
   sections.forEach((sec) => {

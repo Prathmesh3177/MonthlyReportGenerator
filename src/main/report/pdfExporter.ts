@@ -5,15 +5,17 @@ import * as db from '../database/db';
 export async function exportToPdf(
   reportTitle: string,
   sections: { label: string; type: string; content: string }[],
-  outputPath: string
+  outputPath: string,
+  metadata?: { fields?: { label: string; value: string }[] }
 ): Promise<void> {
   const pdfDoc = await PDFDocument.create();
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
 
-  const employeeName = db.getSetting('employee_name') || db.getSetting('user_name') || 'Employee';
+  const employeeName = metadata?.fields?.find((field) => /employee|name/i.test(field.label))?.value || db.getSetting('employee_name') || db.getSetting('user_name') || 'Employee';
   const generatedDate = new Date().toLocaleDateString();
+  const filledFields = (metadata?.fields || []).filter((field) => field.value);
 
   const pageWidth = 595.28; // A4 Width in points
   const pageHeight = 841.89; // A4 Height in points
@@ -49,6 +51,38 @@ export async function exportToPdf(
     color: rgb(0.4, 0.4, 0.4)
   });
   currentY -= 20;
+
+  if (filledFields.length > 0) {
+    const fieldText = filledFields.map((field) => `${field.label}: ${field.value}`).join('   |   ');
+    const words = fieldText.split(' ');
+    let line = '';
+    for (const word of words) {
+      const testLine = `${line}${word} `;
+      if (fontRegular.widthOfTextAtSize(testLine, 9) > contentWidth) {
+        page.drawText(line.trimEnd(), {
+          x: margin,
+          y: currentY,
+          size: 9,
+          font: fontRegular,
+          color: rgb(0.25, 0.25, 0.25)
+        });
+        currentY -= 13;
+        line = `${word} `;
+      } else {
+        line = testLine;
+      }
+    }
+    if (line.trim()) {
+      page.drawText(line.trimEnd(), {
+        x: margin,
+        y: currentY,
+        size: 9,
+        font: fontRegular,
+        color: rgb(0.25, 0.25, 0.25)
+      });
+      currentY -= 16;
+    }
+  }
 
   // Divider Line
   page.drawLine({

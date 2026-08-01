@@ -118,10 +118,35 @@ export async function rewriteText(selectedText: string, instruction?: string): P
   return `[Polished] ${selectedText}`;
 }
 
+function parseReportJson(text: string): { [id: string]: string } {
+  if (!text) return {};
+  const candidates = [
+    text,
+    text.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim()
+  ];
+
+  const firstBrace = text.indexOf('{');
+  const lastBrace = text.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(text.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      // Try the next shape.
+    }
+  }
+  return {};
+}
+
 export async function generateReportContent(
   entries: db.Entry[],
   template: db.Template,
-  customPrompt?: string
+  customPrompt?: string,
+  fieldValues?: Record<string, string>
 ): Promise<{ sections: { id: string; label: string; type: string; content: string }[]; isAiGenerated: boolean }> {
   const config = getAIConfig();
   const templateStructure = template?.structure || {};
@@ -134,19 +159,47 @@ export async function generateReportContent(
   // Pipeline Step 1 & 2 & 3: Clean entries, group, and format context string
   const cleanedEntries = entries.map((e) => ({
     date: e.date,
+    startDate: e.startDate || e.date,
+    endDate: e.endDate || '',
+    status: e.status || 'completed',
+    project: (e as any).projectName || '',
     title: e.title || 'Task',
     description: e.description || '',
     commit: e.commitMessage || '',
+    repo: e.gitRepoName || e.gitRepoPath || '',
     mr: e.mrDescription || '',
     ticket: e.redmineTicket || '',
-    tags: (e.tags || []).join(', ')
+    tags: (e.tags || []).join(', '),
+    dailyLogs: (e.dailyLogs || []).map((log) => `${log.date}: ${log.note}`).join(' | ')
   }));
 
   const entriesContext = cleanedEntries.length > 0
-    ? cleanedEntries.map((e) => `- [${e.date}] ${e.title}: ${e.description} ${e.commit ? `(Commit: ${e.commit})` : ''} ${e.mr ? `(MR: ${e.mr})` : ''} ${e.ticket ? `[Ticket: ${e.ticket}]` : ''} Tags: ${e.tags}`).join('\n')
+    ? cleanedEntries.map((e) => `- [${e.startDate}${e.endDate ? ` to ${e.endDate}` : ' onward'}]${e.project ? ` Project: ${e.project}.` : ''} ${e.title} (${e.status})${e.repo ? ` Repo: ${e.repo}.` : ''}: ${e.description} ${e.dailyLogs ? `Daily logs: ${e.dailyLogs}.` : ''} ${e.commit ? `(Commit: ${e.commit})` : ''} ${e.mr ? `(MR: ${e.mr})` : ''} ${e.ticket ? `[Ticket: ${e.ticket}]` : ''} Tags: ${e.tags}`).join('\n')
     : 'No work entries logged for this period.';
 
-  const systemPrompt = `You are a professional technical report writer. You will be given raw daily work log entries and must produce polished, formal report sections. Expand brief notes into professional sentences. Group related tasks. Avoid repetition. Do not invent work that wasn't logged.
+  const fields = template?.fields || templateStructure.fields || [];
+  const fieldContext = fields.length > 0
+    ? fields.map((field: any) => `${field.label}: ${(fieldValues && fieldValues[field.id]) || field.defaultValue || ''}`).join('\n')
+    : 'No fixed template fields were provided.';
+  const importedTemplateReference = templateStructure.importedText
+    ? String(templateStructure.importedText).slice(0, 6000)
+    : '';
+
+  const systemPrompt = `You are a professional technical report writer creating a formal monthly work report of 3-5 pages.
+
+You will be given raw daily work log entries, template fields, and requested sections. Produce detailed, polished report sections that expand brief notes into professional accomplishments while staying faithful to the logged facts.
+
+Rules:
+- Target 1,500-2,400 words total unless there are very few entries.
+- Each major narrative section should usually be 250-450 words.
+- Include meaningful detail: context, actions taken, outcomes, quality checks, collaboration, challenges, resolutions, learning, and next steps.
+- Preserve template field values exactly as supplied. Do not rewrite names, appraiser, date from, date to, department, designation, or any user-provided fixed field.
+- Follow the requested template sections exactly: return every section ID, do not add new section IDs, and keep content appropriate to each section label/type.
+- If an imported template reference is provided, mirror its report style, headings, and order as closely as possible within the requested section IDs.
+- Use daily log sub-entries when explaining multi-day tasks.
+- Use project and repo/module names when summarizing work so reports distinguish modules such as client, server, and proctoring repositories.
+- Do not invent work, metrics, tools, people, or tickets that are not present. You may infer professional phrasing from the notes.
+- Avoid repetition and generic filler.
 
 Format your response strictly as a JSON object where keys correspond to the requested section IDs. Example format:
 {
@@ -154,9 +207,31 @@ Format your response strictly as a JSON object where keys correspond to the requ
   "contributions": "- Point 1\\n- Point 2"
 }`;
 
-  const sectionRequirements = sectionsDef.map((s: any) => `Section ID "${s.id}" (Label: "${s.label}", Type: "${s.type}")`).join('\n');
+  const sectionRequirements = sectionsDef.map((s: any) => `Section ID "${s.id}" (Label: "${s.label}", Type: "${s.type}") - provide enough detail for a multi-page report.`).join('\n');
 
-  const userPrompt = `Custom Requirements: ${customPrompt || 'Generate formal monthly status report.'}\n\nSection IDs to produce:\n${sectionRequirements}\n\nRaw Work Log Entries:\n${entriesContext}`;
+  const userPrompt = `Custom Requirements: ${customPrompt || 'Generate a formal 3-5 page monthly status report.'}
+
+Fixed Template Fields:
+${fieldContext}
+
+Imported Template Reference:
+${importedTemplateReference || 'No imported template text reference.'}
+
+Section IDs to produce:
+${sectionRequirements}
+
+Raw Work Log Entries:
+${entriesContext}
+
+Required report coverage:
+- Executive summary with the reporting period and the supplied person/appraiser/date fields when available.
+- Detailed daily work log or task chronology.
+- Project-wise or theme-wise breakdown of accomplishments.
+- Technical contribution details and implementation impact.
+- Challenges, blockers, resolutions, and decisions.
+- Collaboration, communication, reviews, or stakeholder coordination.
+- Skill development, research, documentation, and quality checks.
+- Next month goals and recommended follow-ups.`;
 
   let aiResponseText = '';
 
@@ -170,6 +245,7 @@ Format your response strictly as a JSON object where keys correspond to the requ
           { role: 'user', content: userPrompt }
         ],
         temperature: 0.3,
+        max_tokens: 8000,
         response_format: { type: 'json_object' }
       });
       aiResponseText = response.choices[0]?.message?.content || '';
@@ -187,6 +263,7 @@ Format your response strictly as a JSON object where keys correspond to the requ
           system: systemPrompt,
           prompt: userPrompt,
           format: 'json',
+          options: { num_predict: 8000 },
           stream: false
         })
       });
@@ -201,13 +278,7 @@ Format your response strictly as a JSON object where keys correspond to the requ
 
   // Pipeline Step 5: Parse AI JSON response or fallback mapping
   let parsedMap: { [id: string]: string } = {};
-  if (aiResponseText) {
-    try {
-      parsedMap = JSON.parse(aiResponseText);
-    } catch {
-      parsedMap = {};
-    }
-  }
+  parsedMap = parseReportJson(aiResponseText);
 
   const generatedSections = sectionsDef.map((sec: any) => {
     let content = parsedMap[sec.id] || '';

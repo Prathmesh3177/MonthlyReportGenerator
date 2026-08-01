@@ -10,7 +10,9 @@ export interface TemplateItem {
     sections?: any[];
     headerFields?: any;
     style?: string;
+    fields?: any[];
   };
+  fields?: any[];
 }
 
 export default function Templates() {
@@ -62,6 +64,24 @@ export default function Templates() {
     }
   };
 
+  const handleImportTemplate = async () => {
+    try {
+      if (!window.api?.importTemplateFile || !window.api?.saveTemplate) return;
+      const imported = await window.api.importTemplateFile();
+      if (!imported) return;
+      const saved = await window.api.saveTemplate({
+        name: imported.name,
+        structure: imported.structure,
+        fields: imported.fields
+      });
+      await loadTemplates();
+      navigate(`/templates/designer?id=${saved.id}`);
+    } catch (err: any) {
+      console.error('Failed to import template:', err);
+      window.alert(err?.message || 'Could not import that template file.');
+    }
+  };
+
   return (
     <div className="flex-1 p-6 space-y-6 overflow-y-auto max-w-7xl mx-auto w-full">
       {/* Header Banner */}
@@ -76,14 +96,23 @@ export default function Templates() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate('/templates/designer')}
-          className="flex items-center gap-2 bg-[#6ee7b7] hover:bg-[#34d399] text-[#064e3b] font-bold px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 shrink-0 text-sm"
-        >
-          <PlusIcon size={18} />
-          <span>New Template</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleImportTemplate}
+            className="flex items-center gap-2 bg-[#1a1a1a] hover:bg-[#2a2a2a] text-[#6ee7b7] border border-[#6ee7b7]/30 font-bold px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 shrink-0 text-sm"
+          >
+            <span>Import PDF/DOCX</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/templates/designer')}
+            className="flex items-center gap-2 bg-[#6ee7b7] hover:bg-[#34d399] text-[#064e3b] font-bold px-4 py-2.5 rounded-xl transition-all shadow-md active:scale-95 shrink-0 text-sm"
+          >
+            <PlusIcon size={18} />
+            <span>New Template</span>
+          </button>
+        </div>
       </div>
 
       {/* Templates Grid */}
@@ -97,6 +126,7 @@ export default function Templates() {
           {templates.map((tpl) => {
             const sections = tpl.structure?.sections || [];
             const style = tpl.structure?.style || 'professional';
+            const fields = tpl.fields || tpl.structure?.fields || [];
 
             return (
               <div
@@ -146,7 +176,7 @@ export default function Templates() {
                   {/* Section List Summary */}
                   <div className="space-y-1 bg-[#1a1a1a] p-3 rounded-xl border border-[#333333] mb-4 text-xs font-mono">
                     <div className="text-[11px] text-[#94a3b8] mb-1 font-semibold font-sans">
-                      {sections.length} Section{sections.length !== 1 ? 's' : ''}:
+                      {sections.length} Section{sections.length !== 1 ? 's' : ''} / {fields.length} Field{fields.length !== 1 ? 's' : ''}
                     </div>
                     {sections.slice(0, 4).map((sec: any) => (
                       <div key={sec.id || sec.label} className="text-[#cbd5e1] truncate flex items-center gap-1.5">

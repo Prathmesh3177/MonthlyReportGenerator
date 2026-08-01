@@ -24,13 +24,15 @@ export default function ReportEditor() {
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [customPrompt, setCustomPrompt] = useState<string>(
-    'Generate a professional monthly report. Highlight achievements. Use formal language. Avoid repetition. Maximum 3 pages.'
+    'Generate a professional 3-5 page monthly report. Expand brief entries into detailed accomplishments, include daily progress, challenges, metrics, collaboration, and next-month goals. Keep template field values exactly as provided.'
   );
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [reportTitle, setReportTitle] = useState<string>('Monthly Work Report');
   const [reportSections, setReportSections] = useState<ReportSection[]>([]);
+  const [reportMetadata, setReportMetadata] = useState<any>(null);
   const [entryImages, setEntryImages] = useState<string[]>([]);
   const [selectedExportImages, setSelectedExportImages] = useState<string[]>([]);
   const [showImageGrid, setShowImageGrid] = useState<boolean>(false);
@@ -64,6 +66,29 @@ export default function ReportEditor() {
   useEffect(() => {
     loadTemplates();
   }, [loadTemplates]);
+
+  const selectedTemplate = useMemo(
+    () => templates.find((tpl) => tpl.id === selectedTemplateId),
+    [templates, selectedTemplateId]
+  );
+
+  const selectedTemplateFields = useMemo(
+    () => selectedTemplate?.fields || selectedTemplate?.structure?.fields || [],
+    [selectedTemplate]
+  );
+
+  const generatedFields = useMemo(
+    () => (reportMetadata?.fields || []).filter((field: any) => field.value),
+    [reportMetadata]
+  );
+
+  useEffect(() => {
+    const nextValues: Record<string, string> = {};
+    selectedTemplateFields.forEach((field: any) => {
+      nextValues[field.id] = fieldValues[field.id] ?? field.defaultValue ?? '';
+    });
+    setFieldValues(nextValues);
+  }, [selectedTemplateId, selectedTemplateFields.length]);
 
   // Load monthly images
   const loadMonthlyImages = useCallback(async () => {
@@ -104,12 +129,15 @@ export default function ReportEditor() {
           selectedMonth,
           selectedYear,
           selectedTemplateId,
-          customPrompt
+          customPrompt,
+          fieldValues
         );
 
         if (result && result.sections) {
-          setReportTitle(`${MONTH_NAMES[selectedMonth - 1]} ${selectedYear} Monthly Report`);
+          const generatedContent = result.content ? JSON.parse(result.content) : null;
+          setReportTitle(generatedContent?.title || `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear} Monthly Report`);
           setReportSections(result.sections);
+          setReportMetadata(result.metadata || generatedContent || null);
         }
       }
     } catch (err) {
@@ -198,7 +226,8 @@ export default function ReportEditor() {
     try {
       const fullContentJSON = JSON.stringify({
         title: reportTitle,
-        sections: reportSections
+        sections: reportSections,
+        metadata: reportMetadata
       });
 
       if (window.api && window.api.saveReport) {
@@ -221,7 +250,7 @@ export default function ReportEditor() {
   const handleExportDocx = async () => {
     try {
       if (window.api && window.api.exportDocx) {
-        const res = await window.api.exportDocx(reportTitle, reportSections, selectedExportImages);
+        const res = await window.api.exportDocx(reportTitle, reportSections, selectedExportImages, reportMetadata);
         if (res && res.success) {
           setStatusMessage(`Exported DOCX to: ${res.filePath.split(/[/\\]/).pop()}`);
           setTimeout(() => setStatusMessage(''), 4000);
@@ -235,7 +264,7 @@ export default function ReportEditor() {
   const handleExportPdf = async () => {
     try {
       if (window.api && window.api.exportPdf) {
-        const res = await window.api.exportPdf(reportTitle, reportSections);
+        const res = await window.api.exportPdf(reportTitle, reportSections, reportMetadata);
         if (res && res.success) {
           setStatusMessage(`Exported PDF to: ${res.filePath.split(/[/\\]/).pop()}`);
           setTimeout(() => setStatusMessage(''), 4000);
@@ -249,7 +278,7 @@ export default function ReportEditor() {
   const handleExportMarkdown = async () => {
     try {
       if (window.api && window.api.exportMarkdown) {
-        const mdText = await window.api.exportMarkdown(reportTitle, reportSections);
+        const mdText = await window.api.exportMarkdown(reportTitle, reportSections, reportMetadata);
         const blob = new Blob([mdText], { type: 'text/markdown' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -267,7 +296,7 @@ export default function ReportEditor() {
 
   const handleCopyToClipboard = async () => {
     if (window.api && window.api.exportMarkdown) {
-      const mdText = await window.api.exportMarkdown(reportTitle, reportSections);
+      const mdText = await window.api.exportMarkdown(reportTitle, reportSections, reportMetadata);
       navigator.clipboard.writeText(mdText);
       setStatusMessage('Report copied to clipboard!');
       setTimeout(() => setStatusMessage(''), 3000);
@@ -359,6 +388,43 @@ export default function ReportEditor() {
           </div>
         </div>
 
+        {selectedTemplateFields.length > 0 && (
+          <div className="border-t border-[#333333] pt-4">
+            <div className="flex items-center justify-between mb-3">
+              <label className="block text-xs font-bold text-[#f8fafc]">
+                Template Fields
+              </label>
+              <span className="text-[10px] text-[#94a3b8] font-mono">
+                Values are kept fixed in AI output
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {selectedTemplateFields.map((field: any) => (
+                <div key={field.id}>
+                  <label className="block text-[10px] font-medium text-[#94a3b8] mb-1">
+                    {field.label}{field.required ? ' *' : ''}
+                  </label>
+                  {field.type === 'textarea' ? (
+                    <textarea
+                      rows={2}
+                      value={fieldValues[field.id] || ''}
+                      onChange={(e) => setFieldValues((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                      className="w-full bg-[#1a1a1a] border border-[#3d3d3d] rounded-xl px-3 py-2 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7] resize-none"
+                    />
+                  ) : (
+                    <input
+                      type={field.type === 'date' ? 'date' : 'text'}
+                      value={fieldValues[field.id] || ''}
+                      onChange={(e) => setFieldValues((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                      className="w-full bg-[#1a1a1a] border border-[#3d3d3d] rounded-xl px-3 py-2 text-xs text-[#f8fafc] outline-none focus:border-[#6ee7b7]"
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* AI Custom Prompt Area */}
         <div>
           <label className="block text-xs font-medium text-[#94a3b8] mb-1">
@@ -446,6 +512,22 @@ export default function ReportEditor() {
               </button>
             </div>
           </div>
+
+          {generatedFields.length > 0 && (
+            <div className="bg-[#242424] border border-[#333333] rounded-2xl p-4">
+              <div className="text-[11px] text-[#94a3b8] uppercase tracking-wider font-semibold mb-3">
+                Fixed Template Fields in This Report
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {generatedFields.map((field: any) => (
+                  <div key={field.id} className="bg-[#1a1a1a] border border-[#333333] rounded-lg px-3 py-2">
+                    <div className="text-[10px] text-[#94a3b8] truncate">{field.label}</div>
+                    <div className="text-xs text-[#f8fafc] font-semibold truncate">{field.value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Monthly Entry Image Selection Grid */}
           {showImageGrid && entryImages.length > 0 && (
