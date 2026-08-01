@@ -2,9 +2,9 @@ name: Build WorkLogger AI Store Package
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, dev, dev-branch, '*' ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, dev, dev-branch, '*' ]
   workflow_dispatch:
 
 jobs:
